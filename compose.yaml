@@ -1,0 +1,61 @@
+# Das Projekte-Dashboard für das NAS. Dazu gehört eine Datei .env, siehe .env.example.
+# Die Images baut GitHub Actions bei jeder Änderung an main. Aktualisieren: docker compose up -d
+name: projects-dashboard
+
+services:
+  # Frontend: liefert die Seite aus und reicht Anfragen an die API weiter.
+  # Hört nur auf 127.0.0.1. Das soll so bleiben: Tailscale davor sagt, wer die Seite besucht.
+  web:
+    image: ghcr.io/fabricefrei/projects-dashboard-web:latest
+    pull_policy: always
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      LISTEN: 127.0.0.1:${PORT:-8090}
+      API: 127.0.0.1:${API_PORT:-8091}
+    depends_on: [api]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Backend: Daten, Rechte, GitHub, Schnittstelle für Claude.
+  # Im Netz des NAS, damit es Adressen wie 127.0.0.1:8080 und solche im Tailnet prüfen kann.
+  api:
+    image: ghcr.io/fabricefrei/projects-dashboard-api:latest
+    pull_policy: always
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      PORT: ${API_PORT:-8091}
+      TITLE: ${TITLE:-Projekte}
+      EDITORS: ${EDITORS:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      MAX_APK_MB: ${MAX_APK_MB:-500}
+      STATUS_FILE: /status/containers.json
+    volumes:
+      - data:/data
+      - status:/status:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Schreibt alle 15 Sekunden auf, welche Container laufen. Als einziger Teil mit Zugang zu Docker,
+  # dafür ohne jedes Netz. Wer den Container-Status nicht will, löscht diesen Dienst.
+  container-status:
+    image: ghcr.io/fabricefrei/projects-dashboard-api:latest
+    pull_policy: always
+    command: ["node", "collector.js"]
+    restart: unless-stopped
+    network_mode: none
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - status:/status
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      disable: true
+
+volumes:
+  data:
+  status:

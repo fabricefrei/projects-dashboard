@@ -1,0 +1,7 @@
+{
+  "name": "projekte-dashboard-test",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test --test-concurrency=1 browser.test.mjs" },
+  "dependencies": { "axe-core": "4.14.1", "playwright": "1.66.1" }
+}

@@ -1,0 +1,11 @@
+[
+  { "name": "Rezeptbuch", "summary": "Rezepte sammeln, nach Zutaten suchen und die Einkaufsliste mitnehmen.", "description": "Ein erfundenes Projekt für den Test.", "status": "building", "people": "Mia", "cover": "rezepte.jpg" },
+  { "name": "Sport App", "summary": "Trainingsplaner für Kraft, Ausdauer und Dehnen.", "description": "Ein erfundenes Projekt für den Test.\n\nEs hat einen Stack, ein Repo und eine APK.", "status": "live", "people": "Mia", "stack": "sport-app",
+    "repo": "https://github.com/test/sport-app", "apkUrl": "https://example.com/sport-app.apk", "cover": "wandern.jpg",
+    "updates": [{ "at": "2026-12-23T08:00:00Z", "title": "Fertige Trainingspläne zur Auswahl", "body": "21 Pläne lassen sich direkt starten.", "who": "Mia" }] },
+  { "name": "Wetterstation", "summary": "Temperatur und Regen vom Balkon, als Kurve über das ganze Jahr.", "description": "Ein erfundenes Projekt für den Test.", "status": "live", "version": "1.7", "cover": "wetter.jpg",
+    "updates": [
+      { "at": "2026-12-23T09:00:00Z", "title": "Warnung vor Frost", "body": "Am Abend vorher, aufs Handy.", "who": "Mia" },
+      { "at": "2026-12-23T10:00:00Z", "title": "Kurven für das ganze Jahr", "body": "Antippen zeigt den einzelnen Tag.", "who": "Mia" }
+    ] }
+]

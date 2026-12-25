@@ -1,0 +1,59 @@
+# Zum Ausprobieren auf einem Rechner ohne Tailscale, auch mit Docker Desktop:
+#   docker compose -f compose.yaml -f test/compose.yaml up -d --build
+# Baut beide Teile aus diesem Ordner, eigene Daten, erreichbar unter http://localhost:18090.
+# Jeder Besuch gilt als Mia. Darum nie auf dem NAS verwenden.
+name: projekte-dashboard-test
+
+services:
+  web:
+    image: projekte-dashboard-web:test
+    pull_policy: build
+    build: ./frontend
+    network_mode: !reset null
+    networks: [test]
+    ports: ["127.0.0.1:${TEST_PORT:-18090}:8090"]
+    environment:
+      LISTEN: 0.0.0.0:8090
+      API: api:8091
+    volumes:
+      - ./test/besuch.conf:/etc/nginx/conf.d/besuch.conf:ro
+  api:
+    image: projekte-dashboard-api:test
+    pull_policy: build
+    build: ./backend
+    network_mode: !reset null
+    networks: [test]
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8091
+      EDITORS: mia@example.com
+      MAX_APK_MB: 100
+      GITHUB_TOKEN: nur-ein-test
+      GITHUB_API: http://github:8092
+    volumes: ["./test/seed:/app/seed:ro"]
+  container-status:
+    image: projekte-dashboard-api:test
+    pull_policy: never
+    depends_on: [api]
+  # Ein nachgebautes GitHub, damit der Test kein echtes braucht
+  github:
+    image: projekte-dashboard-api:test
+    pull_policy: never
+    command: ["node", "/test/github.mjs"]
+    networks: [test]
+    volumes: ["./test:/test:ro"]
+    healthcheck: { disable: true }
+    depends_on: [api]
+  # Der Browser-Test, auch ohne Node auf dem Rechner:
+  #   docker compose -f compose.yaml -f test/compose.yaml run --rm --build browser
+  browser:
+    image: projekte-dashboard-browser:test
+    pull_policy: build
+    build: ./test
+    profiles: [test]
+    network_mode: service:web # über 127.0.0.1 behandelt der Browser die Seite wie im Tailnet mit HTTPS, unter "web" nicht
+    environment: { BASE: "http://127.0.0.1:8090", GITHUB: "http://github:8092" }
+    depends_on: [web]
+
+networks:
+  test:
