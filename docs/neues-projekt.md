@@ -158,7 +158,7 @@ Bestehende Dateien ergänzen, nicht ersetzen. Eine Einstellungsdatei nur für We
 
 **Neue Projekte mit einem anderen Werkzeug einrichten:** ihm diese ganze Anleitung geben und schreiben: «Richte dieses Repo nach der Anleitung für das Projekte-Dashboard ein.»
 
-**Direkt ins Dashboard schreiben, ohne Repo:** geht nur auf einem Gerät im Tailnet. Im Dashboard oben rechts auf den Anfangsbuchstaben tippen und einen Schlüssel erstellen. Er kommt in eine Umgebungsvariable, nie in ein Repo. Damit gehen Neuigkeiten, Texte, Stand und Ideen, aber keine Bilder, keine Adressen und kein Löschen.
+**Direkt ins Dashboard schreiben, ohne Repo:** geht nur auf einem Gerät im Tailnet. Im Dashboard oben rechts auf den Anfangsbuchstaben tippen und «App verbinden» wählen. Der Schlüssel kommt in eine Umgebungsvariable, nie in ein Repo. Damit gehen Neuigkeiten, Texte, Stand und Ideen, aber keine Bilder, keine Adressen und kein Löschen.
 
 - MCP über HTTP: `https://ADRESSE:8443/mcp` mit dem Kopf `Authorization: Bearer pd_…`. Codex in `~/.codex/config.toml`:
 

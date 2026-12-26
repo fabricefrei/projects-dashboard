@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const main = $('main'), dialog = $('dialog');
 const STATUS = { live: 'Läuft', building: 'Im Bau', idea: 'Idee', paused: 'Pausiert' };
 const IDEA = { open: 'Offen', progress: 'In Arbeit', solved: 'Gelöst' };
-let S = null, known = '', filter = 'all', ideaFilter = 'wanted', query = '', offline = false, newKey = null;
+let S = null, known = '', filter = 'all', ideaFilter = 'wanted', query = '', offline = false;
 
 // --- Building blocks. Text always goes in as text, never as markup. ---
 function h(tag, attrs = {}, ...kids) {
@@ -311,28 +311,56 @@ function newsPage() {
   return [pageHead('Neues'), h('div', { class: 'block' }, h('h2', { class: 'spoken' }, 'Verlauf'), all.length ? all.map(x => entry(when(x.at), x.title, x.body ? `${x.body}${x.meta ? ` ${x.meta.startsWith('über ') ? `Ü${x.meta.slice(1)}` : `Von ${x.meta}`}.` : ''}` : x.meta, x.href, null, x.p)) : h('p', { class: 'empty' }, 'Noch nichts passiert.'))];
 }
 
-function connectionsPage() {
-  if (!S.me) return [pageHead('Verbindungen'), note()];
-  const base = location.href.split('#')[0].replace(/\/$/, ''), key = newKey ?? 'DEIN_SCHLÜSSEL';
-  const command = `claude mcp add --transport http --scope user projekte ${base}/mcp --header "Authorization: Bearer ${key}"`;
-  const sample = JSON.stringify({ status: 'building', version: '1.8', summary: 'Ein Satz zum Projekt.', color: '#6f1fa8', cover: 'docs/titelbild.jpg', screenshots: [{ file: 'docs/start.png', title: 'Startseite' }], news: [{ date: new Date().toLocaleDateString('sv'), title: 'Was neu ist', body: 'Ein Satz mehr dazu.' }] }, null, 2);
-  const code = text => h('div', {}, h('pre', { tabindex: '0', role: 'group', 'aria-label': 'Zum Kopieren' }, h('code', {}, text)), h('button', { onclick: () => copy(text) }, 'Kopieren'));
-  const name = h('input', { placeholder: 'Zum Beispiel Claude Code am Laptop', maxlength: 40, 'aria-label': 'Name der App', autocomplete: 'off' });
-  return [pageHead('Verbindungen', null, `Du bist ${S.me.name} (${S.me.login}) und darfst ${S.me.editor ? 'Projekte ändern' : 'Ideen erfassen und abstimmen'}.`),
-    block('GitHub-Namen', null, h('p', { class: 'text' }, 'Mit deinem GitHub-Namen kann man dich in das Repo eines Projekts einladen.', S.me.editor ? ' Als Bearbeiter siehst und änderst du auch die der anderen.' : ' Sehen können ihn nur Leute, die Projekte ändern dürfen.'),
-      [...S.people].sort((a, b) => (b.login === S.me.login) - (a.login === S.me.login)).map(x => h('div', { class: 'key' }, h('b', {}, x.login === S.me.login ? `${x.name} (du)` : x.name), h('small', {}, x.github || 'noch keiner'),
-        h('button', { class: 'plain', 'aria-label': `GitHub-Namen von ${x.name} ${x.github ? 'ändern' : 'eintragen'}`, onclick: () => githubDialog(x) }, x.github ? 'Ändern' : 'Eintragen')))),
-    block('Schlüssel für Claude und andere Apps', null,
-      h('p', { class: 'text' }, 'Eine App mit deinem Schlüssel handelt in deinem Namen. Sie kann Projekte und Ideen lesen, Ideen erfassen und übernehmen', S.me.editor ? ', Stand, Version und Texte ändern und Neuigkeiten schreiben' : '', '. Löschen und Adressen ändern kann sie nicht.'),
-      newKey && h('div', { class: 'note' }, h('b', {}, 'Dein neuer Schlüssel. Er wird nur jetzt angezeigt.'), code(newKey)),
-      S.keys.map(k => h('div', { class: 'key' }, h('b', {}, k.name), h('small', {}, line(`erstellt ${when(k.createdAt)}`, k.usedAt ? `zuletzt benutzt ${when(k.usedAt)}` : 'noch nie benutzt')),
-        h('button', { class: 'plain warn', onclick: async e => await ask(`Schlüssel «${k.name}» löschen? Die App hat danach keinen Zugang mehr.`) && act(e.target, async () => { await send('DELETE', `keys/${k.id}`); newKey = null; }, 'Schlüssel gelöscht.') }, 'Löschen'))),
-      h('form', { class: 'ask full', onsubmit: e => { e.preventDefault(); act(e.submitter, async () => { newKey = (await send('POST', 'keys', { name: name.value })).key; }); } }, name, h('button', { class: 'dark' }, 'Erstellen'))),
-    block('Claude Code verbinden', null, h('p', { class: 'text' }, 'Auf einem Gerät im Tailnet diesen Befehl ausführen. Danach kannst du zum Beispiel sagen: «Schreib eine Neuigkeit zur Sport App ins Dashboard.»'), code(command)),
-    block('Claude in der Cloud, über GitHub', null, h('p', { class: 'text' }, 'Claude am Handy oder im Browser erreicht das Tailnet nicht. Lege dafür die Datei dashboard.json zuoberst ins Repo. Das Dashboard liest sie regelmässig und übernimmt, was sich geändert hat. Alle Angaben sind freiwillig, auch Farbe, Titelbild und Screenshots; bei Bildern zählt der Pfad im Repo. Beim Stand gelten idea, building, live und paused.'), code(sample),
-      !S.github && h('p', { class: 'muted' }, 'Private Repos kann das Dashboard erst lesen, wenn in der Datei .env ein GITHUB_TOKEN steht.')),
-    block('Andere Apps', null, h('p', { class: 'text' }, `Jede App im Tailnet kann mit einem Schlüssel eine Neuigkeit melden${S.projects[0] ? `, hier zu ${S.projects[0].name}` : ''}:`),
-      code(`curl -X POST ${base}/api/projects/${S.projects[0]?.id ?? 1}/updates \\\n  -H "Authorization: Bearer ${key}" -H "Content-Type: application/json" \\\n  -d '{"title": "Was neu ist"}'`))];
+// --- Settings: you, the repositories, the others, and apps ---
+const code = text => h('div', { class: 'code' }, h('pre', { tabindex: '0', role: 'group', 'aria-label': 'Zum Kopieren' }, h('code', {}, text)), h('button', { type: 'button', onclick: () => copy(text) }, 'Kopieren'));
+const setting = (name, value, button) => h('div', { class: 'key' }, h('b', {}, name), h('small', {}, value), button);
+function settingsPage() {
+  if (!S.me) return [pageHead('Einstellungen'), note()];
+  const mine = S.people.find(x => x.login === S.me.login), others = S.people.filter(x => x !== mine), editor = S.me.editor;
+  const change = (label, spoken, onclick) => h('button', { class: 'plain', 'aria-label': spoken, onclick }, label);
+  return [pageHead('Einstellungen'), note(),
+    block('Du', null,
+      setting('Name', S.me.name, change('Ändern', 'Deinen Namen ändern', () => nameDialog())),
+      setting('GitHub-Name', mine?.github || 'Noch keiner. Nötig, wenn dich jemand in ein Repo einladen will.', change(mine?.github ? 'Ändern' : 'Eintragen', `Deinen GitHub-Namen ${mine?.github ? 'ändern' : 'eintragen'}`, () => githubDialog(mine))),
+      setting('Angemeldet über Tailscale', `${S.me.login}, darf ${editor ? 'Projekte ändern' : 'Ideen erfassen und abstimmen'}`)),
+    editor && block('Projekte und ihre GitHub-Repos', null,
+      h('p', { class: 'text' }, 'Aus einem verknüpften Repo holt das Dashboard Änderungen, APK, Texte und Bilder.', !S.github && ' Private Repos kann es noch nicht lesen, dafür fehlt GITHUB_TOKEN in der Datei .env.'),
+      S.projects.length ? [...S.projects].sort((a, b) => a.name.localeCompare(b.name)).map(p => setting(p.name, p.repo ? line(repoPath(p.repo)?.join('/') ?? host(p.repo), p.repoReadable === false ? 'nicht lesbar' : p.repoReadable && (p.repoPrivate ? 'privat' : 'öffentlich')) : 'Kein Repo',
+        change(p.repo ? 'Ändern' : 'Verknüpfen', `Repo von ${p.name} ${p.repo ? 'ändern' : 'verknüpfen'}`, () => linkDialog(p)))) : h('p', { class: 'empty' }, 'Noch keine Projekte.'),
+      S.projects.length > 0 && h('details', {}, h('summary', {}, 'Texte und Bilder aus dem Repo übernehmen'), h('p', { class: 'text' }, 'Lege die Datei dashboard.json zuoberst ins Repo, auch Claude am Handy kann das. Alle Angaben sind freiwillig. Beim Stand gelten idea, building, live und paused, bei Bildern der Pfad im Repo.'),
+        code(JSON.stringify({ status: 'building', version: '1.8', summary: 'Ein Satz zum Projekt.', color: '#6f1fa8', cover: 'docs/titelbild.jpg', screenshots: [{ file: 'docs/start.png', title: 'Startseite' }], news: [{ date: new Date().toLocaleDateString('sv'), title: 'Was neu ist', body: 'Ein Satz mehr dazu.' }] }, null, 2)))),
+    editor && block('Andere Leute', null, others.length ? others.map(x => setting(x.name, x.github ? `GitHub: ${x.github}` : 'GitHub-Name fehlt', change(x.github ? 'Ändern' : 'Eintragen', `GitHub-Namen von ${x.name} ${x.github ? 'ändern' : 'eintragen'}`, () => githubDialog(x))))
+      : h('p', { class: 'empty' }, 'Wer das Dashboard einmal geöffnet hat, erscheint hier.')),
+    block('Claude und andere Apps', h('button', { onclick: () => appDialog() }, 'App verbinden'),
+      S.keys.length ? S.keys.map(k => setting(k.name, line(`erstellt ${when(k.createdAt)}`, k.usedAt ? `zuletzt benutzt ${when(k.usedAt)}` : 'noch nie benutzt'),
+        h('button', { class: 'plain warn', 'aria-label': `${k.name} trennen`, onclick: async e => await ask(`«${k.name}» trennen? Die App hat danach keinen Zugang mehr.`, 'Trennen') && act(e.target, () => send('DELETE', `keys/${k.id}`), 'Getrennt.') }, 'Trennen')))
+        : h('p', { class: 'empty' }, `Noch keine App verbunden. Eine App handelt in deinem Namen: Sie kann Ideen erfassen${editor ? ', Neuigkeiten schreiben und Texte ändern' : ' und übernehmen'}, aber nichts löschen.`))];
+}
+function nameDialog() {
+  show('Dein Name', form('Speichern', [field('Name', box('name', S.me.name, 40), `So sehen dich die anderen, auch bei dem, was du schon geschrieben hast. Leer lassen für den Namen aus Tailscale: ${S.me.tailscaleName}.`)],
+    async f => { await send('PUT', 'person', { name: f.name }); dialog.close(); toast('Gespeichert.'); }));
+}
+function linkDialog(p) {
+  const repo = repoChoice(p, () => p.name);
+  show(`Repo von ${p.name}`, form('Speichern', [repo.fields], async f => {
+    const { url, create } = repo.read(f);
+    await send('PATCH', `projects/${p.id}`, { repo: url });
+    if (create) return repoDialog(p.id);
+    dialog.close(); toast(url ? 'Verknüpft.' : 'Gespeichert.');
+    if (url) setTimeout(load, 3000); // by then GitHub has been asked
+  }));
+}
+function appDialog() {
+  const base = location.href.split('#')[0].replace(/\/$/, '');
+  show('App verbinden', form('Weiter', [field('Wie heisst die App?', box('name', '', 40, { required: true, placeholder: 'Claude Code am Laptop' }), 'Nur für dich, damit du sie später erkennst. Das Gerät muss im selben Tailnet sein.')], async f => {
+    const { key } = await send('POST', 'keys', { name: f.name });
+    show(`${f.name.trim()} verbinden`, h('p', { class: 'text' }, h('b', {}, 'Kopiere jetzt, was du brauchst. Der Schlüssel wird nur einmal angezeigt.')),
+      h('h2', {}, 'Claude Code'), h('p', { class: 'text' }, 'Diesen Befehl auf dem Gerät ausführen. Danach geht zum Beispiel: «Schreib eine Neuigkeit zur Sport App ins Dashboard.»'),
+      code(`claude mcp add --transport http --scope user projekte ${base}/mcp --header "Authorization: Bearer ${key}"`),
+      h('details', {}, h('summary', {}, 'Eine andere App'), h('p', { class: 'text' }, 'Der Schlüssel, für MCP mit der Adresse ', h('b', {}, `${base}/mcp`), ':'), code(key),
+        S.me.editor && S.projects[0] && [h('p', { class: 'text' }, `Oder ohne MCP, hier eine Neuigkeit zu ${S.projects[0].name}:`), code(`curl -X POST ${base}/api/projects/${S.projects[0].id}/updates \\\n  -H "Authorization: Bearer ${key}" -H "Content-Type: application/json" \\\n  -d '{"title": "Was neu ist"}'`)]),
+      h('div', { class: 'buttons' }, h('button', { class: 'go', onclick: () => dialog.close() }, 'Fertig')));
+  }));
 }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('Kopiert.'); } catch { toast('Kopieren geht hier nicht. Bitte von Hand markieren.'); }
@@ -407,34 +435,31 @@ async function smaller(file) {
 function projectDialog(p, idea) { // with an idea: a new project that takes over its texts
   const long = idea?.title.length > 80, start = p ?? (idea && { name: long ? idea.title.slice(0, 80).replace(/\s+\S*$/, '') : idea.title, summary: long ? idea.title : '', description: idea.body, people: idea.taker ?? '' });
   const e = p?.edit ?? {}, bar = h('progress', { max: 1, value: 0, hidden: true, 'aria-label': 'Hochladen' });
-  const repo = box('repo', p?.repo, 300, { inputmode: 'url', placeholder: 'name/repo' }), fresh = h('input', { type: 'checkbox', name: 'fresh' }), name = box('name', start?.name, 80, { required: true });
-  const suggest = () => { if (fresh.checked && !repo.dataset.typed) repo.value = `${githubOwner()}/${slug(name.value)}`; };
-  repo.addEventListener('input', () => { repo.dataset.typed = '1'; }); name.addEventListener('input', suggest);
-  fresh.addEventListener('change', () => { if (!repo.value.trim()) delete repo.dataset.typed; repo.required = fresh.checked; if (!fresh.checked && !repo.dataset.typed) repo.value = ''; suggest(); });
+  const name = box('name', start?.name, 80, { required: true }), repo = repoChoice(p, () => name.value);
+  name.addEventListener('input', repo.suggest);
   let id = p?.id; // a second try after a failed upload must not add the project again
   const remove = p && h('div', { class: 'danger' }, h('button', { type: 'button', class: 'outline warn', onclick: async x => await ask(`«${p.name}» mit Neuigkeiten, Bild und APK löschen? Die Ideen dazu bleiben.`) && act(x.target, () => send('DELETE', `projects/${id}`), 'Gelöscht.').then(ok => { if (ok) { dialog.close(); location.hash = '#projekte'; } }) },'Projekt löschen'));
   show(p ? `${p.name} bearbeiten` : 'Neues Projekt', idea && h('p', { class: 'muted' }, 'Die Idee gehört danach zu diesem Projekt, mit allen Stimmen.'), form('Speichern', [
     field('Name', name), field('In einem Satz', box('summary', start?.summary, 200)),
     h('div', { class: 'pair' }, field('Stand', select('status', STATUS, p?.status ?? 'building')), field('Version', box('version', p?.version, 40))),
     field('Bild', h('input', { type: 'file', name: 'cover', accept: 'image/*' }), p?.cover && 'Ein neues Bild ersetzt das jetzige.'),
-    field('Adresse', box('url', p?.url, 500, { inputmode: 'url', placeholder: 'https://nas.….ts.net oder 192.168.1.5:3000' }), 'Leer lassen, wenn es noch nicht läuft.'),
-    field('Compose-Stack', box('stack', e.stack, 80, { placeholder: 'sport-app', list: 'stacks' }), 'Name des Stacks auf dem NAS. Seine Container erscheinen dann auf der Projektseite.'),
-    h('datalist', { id: 'stacks' }, (S.stackNames ?? []).map(n => h('option', { value: n }))),
-    field('GitHub-Repo', repo, 'Liegt im Repo ein Release mit einer APK, bietet das Dashboard sie von selbst an.'),
-    !p?.repo && h('label', { class: 'check' }, fresh, 'Dieses Repo gibt es noch nicht, ich lege es auf GitHub neu an'),
-    field('APK-Datei', h('input', { type: 'file', name: 'apk', accept: '.apk,application/vnd.android.package-archive' }), e.apkFile ? 'Eine neue Datei ersetzt die jetzige.' : 'Nur nötig, wenn sie nicht auf GitHub liegt.'), bar,
     field('Worum es geht', area('description', start?.description, 10000)), field('Wer daran arbeitet', box('people', start?.people, 200)),
+    repo.fields,
+    field('Adresse', box('url', p?.url, 500, { inputmode: 'url', placeholder: 'https://nas.….ts.net oder 192.168.1.5:3000' }), 'Leer lassen, wenn es noch nicht läuft.'),
     h('details', {}, h('summary', {}, 'Mehr Einstellungen'), h('div', { class: 'form' },
+      field('Compose-Stack', box('stack', e.stack, 80, { placeholder: 'sport-app', list: 'stacks' }), 'Name des Stacks auf dem NAS. Seine Container erscheinen dann auf der Projektseite.'),
+      h('datalist', { id: 'stacks' }, (S.stackNames ?? []).map(n => h('option', { value: n }))),
       field('Adresse zum Prüfen', box('checkUrl', e.checkUrl, 500, { inputmode: 'url', placeholder: 'http://127.0.0.1:8080' }), 'Falls das Dashboard die Adresse oben nicht selbst erreicht.'),
+      field('APK-Datei', h('input', { type: 'file', name: 'apk', accept: '.apk,application/vnd.android.package-archive' }), e.apkFile ? 'Eine neue Datei ersetzt die jetzige.' : 'Nur nötig, wenn sie nicht als Release im GitHub-Repo liegt.'),
+      field('Link zu einer APK an anderem Ort', box('apkUrl', e.apkUrl, 500, { inputmode: 'url' })),
       field('Farbe', box('color', p?.color, 7, { placeholder: '#6f1fa8', pattern: '#[0-9a-fA-F]{6}' }), 'Für den Hauptknopf und das gezeichnete Bild.'),
-      field('Texte der Änderungen am Code zeigen', select('changes', { auto: 'Nur bei öffentlichen Repos', show: 'Immer', hide: 'Nie' }, e.changes ?? 'auto')),
-      field('Link zu einer APK an anderem Ort', box('apkUrl', e.apkUrl, 500, { inputmode: 'url' })))),
+      field('Texte der Änderungen am Code zeigen', select('changes', { auto: 'Nur bei öffentlichen Repos', show: 'Immer', hide: 'Nie' }, e.changes ?? 'auto')))), bar,
     p && (p.cover || e.apkFile) && h('div', { class: 'buttons' },
       p.cover && h('button', { type: 'button', class: 'plain', onclick: x => act(x.target, () => send('DELETE', `projects/${id}/cover`), 'Bild entfernt.').then(ok => ok && x.target.remove()) }, 'Bild entfernen'),
       e.apkFile && h('button', { type: 'button', class: 'plain', onclick: x => act(x.target, () => send('DELETE', `projects/${id}/apk`), 'APK entfernt.').then(ok => ok && x.target.remove()) }, 'APK entfernen')),
   ], async f => {
-    const { cover: picture, apk, fresh: create, ...body } = f;
-    if (create && !repoPath(body.repo)) throw new Error('GitHub-Repo: bitte als name/repo angeben, vorne dein GitHub-Name.');
+    const { url, create } = repo.read(f), { cover: picture, apk, code: _, ...body } = f;
+    body.repo = url;
     if (id) await send('PATCH', `projects/${id}`, body); else ({ id } = await send('POST', 'projects', { ...body, ideaId: idea?.id }));
     if (picture?.size) await upload(`projects/${id}/cover`, await smaller(picture));
     if (apk?.size) { bar.hidden = false; try { await upload(`projects/${id}/apk`, apk, x => { bar.value = x; }); } finally { bar.hidden = true; } }
@@ -455,6 +480,36 @@ function githubOwner() { // your own name, or else the one most projects are und
   const mine = S.people.find(x => x.login === S.me.login)?.github, owners = S.projects.map(p => repoPath(p.repo)?.[0]).filter(Boolean), often = o => owners.filter(x => x === o).length;
   return mine || owners.sort((a, b) => often(b) - often(a))[0] || '';
 }
+// Which repository belongs to a project: none, one that is there, or a new one
+function repoChoice(p, nameNow) {
+  const repo = box('repo', p?.repo, 300, { inputmode: 'url', autocapitalize: 'none', spellcheck: false, placeholder: 'name/repo', list: 'repos' }), list = h('datalist', { id: 'repos' }), hint = h('small');
+  const wrap = h('label', {}, 'GitHub-Repo', repo, list, hint);
+  let mode = p?.repo ? 'link' : 'none', typed = !!p?.repo, many = 0;
+  const suggest = () => { if (mode === 'new' && !typed) repo.value = `${githubOwner()}/${slug(nameNow())}`; };
+  const draw = () => {
+    wrap.hidden = mode === 'none'; repo.required = mode !== 'none';
+    hint.textContent = mode === 'new' ? 'So wird es heissen. Nach dem Speichern legst du es auf GitHub an, dort ist alles ausgefüllt.' : many ? 'Tippen und aus deinen Repos wählen, oder als name/repo eingeben.' : 'Als name/repo oder als Link zum Repo.';
+    mode === 'link' && many ? repo.setAttribute('list', 'repos') : repo.removeAttribute('list');
+  };
+  const pick = to => { if (!typed) repo.value = ''; mode = to; suggest(); draw(); };
+  repo.addEventListener('input', () => { typed = !!repo.value.trim(); });
+  fetch('api/repos').then(r => r.ok ? r.json() : { repos: [] }).then(({ repos }) => { // to choose from; without them one types
+    const used = S.projects.filter(x => x.id !== p?.id).map(x => repoPath(x.repo)?.join('/').toLowerCase());
+    const free = repos.filter(r => !used.includes(r.name.toLowerCase()));
+    list.replaceChildren(...free.map(r => h('option', { value: r.name }))); many = free.length; draw();
+  }).catch(() => {});
+  draw();
+  return {
+    suggest,
+    fields: h('fieldset', {}, h('legend', {}, 'Code auf GitHub'), Object.entries({ none: 'Kein Repo', link: 'Bestehendes Repo verknüpfen', new: 'Neues Repo anlegen' }).map(([k, t]) =>
+      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'code', value: k, checked: mode === k, onchange: () => pick(k) }), t)), wrap),
+    read(f) {
+      const url = mode === 'none' ? '' : f.repo.trim();
+      if (url && !repoPath(url) && !(mode === 'link' && /^https?:/i.test(url))) throw new Error('GitHub-Repo: bitte als name/repo angeben, vorne der GitHub-Name.');
+      return { url, create: mode === 'new' };
+    },
+  };
+}
 function repoDialog(id) {
   const p = project(id), [owner, name] = repoPath(p?.repo) ?? [];
   if (!owner) return dialog.close();
@@ -474,9 +529,8 @@ function repoDialog(id) {
       : h('p', { class: 'empty' }, 'Ausser dir war noch niemand hier. Wer das Dashboard einmal geöffnet hat, erscheint in dieser Liste.')));
 }
 function githubDialog(person, then) {
-  const mine = person.login === S.me.login;
-  show(mine ? 'Dein GitHub-Name' : `GitHub-Name von ${person.name}`, form('Speichern', [field('GitHub-Name', box('github', person.github, 100, { placeholder: 'anna-muster', autocapitalize: 'none', spellcheck: false }), 'So wie er auf GitHub im Profil steht. Leer lassen, um ihn zu entfernen.')],
-    async f => { await send('PUT', 'github', { login: person.login, github: f.github }); toast('Gespeichert.'); if (then) then(); else dialog.close(); }));
+  show(person.login === S.me.login ? 'Dein GitHub-Name' : `GitHub-Name von ${person.name}`, form('Speichern', [field('GitHub-Name', box('github', person.github, 100, { placeholder: 'anna-muster', autocapitalize: 'none', spellcheck: false }), 'So wie er auf GitHub im Profil steht. Er dient nur zum Einladen in Repos, dein Konto wird nicht verbunden. Leer lassen, um ihn zu entfernen.')],
+    async f => { await send('PUT', 'person', { login: person.login, github: f.github }); toast('Gespeichert.'); if (then) then(); else dialog.close(); }));
 }
 
 // --- Frame ---
@@ -493,7 +547,7 @@ function search(input) {
 }
 function page() {
   const [name = '', id] = location.hash.slice(1).split('-');
-  return name === 'projekt' ? ['projekt', Number(id)] : ['ideen', 'neues', 'verbindungen', 'projekte'].includes(name) ? [name] : ['home'];
+  return name === 'projekt' ? ['projekt', Number(id)] : ['ideen', 'neues', 'einstellungen', 'projekte'].includes(name) ? [name] : name === 'verbindungen' ? ['einstellungen'] : ['home'];
 }
 const FOCUS = 'a, button, input, select, pre', SLIDES = '.rail, .shots, .tabs, pre';
 let drawn = null; // the address of the page on the screen
@@ -504,13 +558,13 @@ function render() {
   $('title').textContent = S.title;
   $('new').hidden = !S.me;
   $('who').hidden = !S.me;
-  if (S.me) { $('who').textContent = [...S.me.name][0].toUpperCase(); $('who').setAttribute('aria-label', `${S.me.name}, Verbindungen`); $('who').title = 'Verbindungen'; }
+  if (S.me) { $('who').textContent = [...S.me.name][0].toUpperCase(); $('who').setAttribute('aria-label', `${S.me.name}, Einstellungen`); $('who').title = 'Einstellungen'; }
   for (const a of $('nav').children) a.dataset.page === (name === 'projekt' ? 'projekte' : name) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   // The same page again, with newer data: whoever is reading or typing must not notice
   const same = drawn === location.hash, now = document.activeElement, key = now?.dataset.key, spot = same ? [...main.querySelectorAll(FOCUS)].indexOf(now) : -1;
   const slid = same ? [...main.querySelectorAll(SLIDES)].map(e => e.scrollLeft) : [];
   drawn = location.hash;
-  main.replaceChildren(...{ home, projekt: () => projectPage(id), ideen: ideasPage, neues: newsPage, projekte: library, verbindungen: connectionsPage }[name]().filter(Boolean));
+  main.replaceChildren(...{ home, projekt: () => projectPage(id), ideen: ideasPage, neues: newsPage, projekte: library, einstellungen: settingsPage }[name]().filter(Boolean));
   main.querySelectorAll(SLIDES).forEach((e, i) => { if (slid[i]) e.scrollLeft = slid[i]; });
   if (spot >= 0) ((key && main.querySelector(`[data-key="${key}"]`)) || main.querySelectorAll(FOCUS)[spot])?.focus({ preventScroll: true });
 }
@@ -519,7 +573,6 @@ $('new').addEventListener('click', newDialog);
 let lastPage = location.hash;
 addEventListener('hashchange', () => {
   if (dialog.open) { history.pushState(null, '', lastPage || '#start'); leave(); return; } // "back" closes the dialog first, and asks about what was typed
-  if (page()[0] !== 'verbindungen') newKey = null;
   render();
   if (location.hash !== lastPage) { scrollTo(0, 0); if (document.activeElement !== $('search')) main.focus({ preventScroll: true }); }
   lastPage = location.hash;

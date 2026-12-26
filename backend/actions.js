@@ -120,18 +120,39 @@ export function createActions(db) {
       db.prepare('UPDATE ideas SET title = ?, body = ?, project_id = ? WHERE id = ?').run(title, more, body.projectId ? project(Number(body.projectId)).id : null, id);
     },
     // Whoever has opened the page is known by name, so that others can invite them to a repository
-    met(me) {
-      if (names.get(me.login) === me.name) return;
-      names.set(me.login, me.name);
-      db.prepare('INSERT INTO people (login, name) VALUES (?, ?) ON CONFLICT (login) DO UPDATE SET name = excluded.name WHERE name <> excluded.name').run(me.login, me.name);
+    met({ login, tailscaleName }) {
+      if (names.get(login) === tailscaleName) return;
+      names.set(login, tailscaleName);
+      db.prepare('INSERT INTO people (login, name) VALUES (?, ?) ON CONFLICT (login) DO UPDATE SET name = excluded.name WHERE name <> excluded.name').run(login, tailscaleName);
     },
-    setGithub(me, login, value) {
-      if (login !== me.login) editorOnly(me);
-      const github = text(value, 'GitHub-Name', 100).replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^@|\/$/g, '');
-      if (github && !/^[a-z\d](-?[a-z\d]){0,38}$/i.test(github)) fail(400, 'GitHub-Name: bitte so, wie er auf GitHub steht, etwa anna-muster.');
-      const other = github && db.prepare('SELECT name FROM people WHERE github = ? COLLATE NOCASE AND login <> ?').get(github, login);
-      if (other) fail(409, `Diesen GitHub-Namen hat schon ${other.name}.`);
-      if (!db.prepare('UPDATE people SET github = ? WHERE login = ?').run(github, login).changes) fail(404, 'Diese Person war noch nie hier.');
+    // The name someone chose for themselves, or else the one Tailscale gives
+    nameOf: (login, otherwise) => db.prepare("SELECT COALESCE(NULLIF(shown, ''), name) AS name FROM people WHERE login = ?").get(login)?.name ?? otherwise,
+    changePerson(me, login, body) {
+      if (login !== me.login) { editorOnly(me); if (body.name !== undefined) fail(403, 'Den Namen ändert jede Person selbst.'); }
+      const p = db.prepare('SELECT * FROM people WHERE login = ?').get(login) ?? fail(404, 'Diese Person war noch nie hier.');
+      const taken = (where, value) => value && db.prepare(`SELECT COALESCE(NULLIF(shown, ''), name) AS name FROM people WHERE login <> ? AND (${where})`).get(login, ...value)?.name;
+      let { github } = p, now = p.shown || p.name, next = now;
+      if (body.github !== undefined) {
+        github = text(body.github, 'GitHub-Name', 100).replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^@|\/$/g, '');
+        if (github && !/^[a-z\d](-?[a-z\d]){0,38}$/i.test(github)) fail(400, 'GitHub-Name: bitte so, wie er auf GitHub steht, etwa anna-muster.');
+        const other = taken('github = ? COLLATE NOCASE', github && [github]);
+        if (other) fail(409, `Diesen GitHub-Namen hat schon ${other}.`);
+      }
+      if (body.name !== undefined) {
+        next = text(body.name, 'Name', 40).replace(/\s+/g, ' ') || p.name; // empty: back to the name from Tailscale
+        if (next !== p.name && taken('name = ? COLLATE NOCASE OR shown = ? COLLATE NOCASE', [next, next])) fail(409, 'So heisst hier schon jemand anderes.');
+      }
+      db.exec('BEGIN');
+      try {
+        db.prepare('UPDATE people SET github = ?, shown = ? WHERE login = ?').run(github, next === p.name ? '' : next, login);
+        if (next !== now) {
+          db.prepare('UPDATE ideas SET author_name = ? WHERE author = ?').run(next, login);
+          db.prepare('UPDATE ideas SET taker_name = ? WHERE taker = ?').run(next, login);
+          // News and events keep only the name. If two people had the same one, nobody can tell whose they are, so they stay
+          if (!taken("COALESCE(NULLIF(shown, ''), name) = ?", [now])) for (const t of ['updates', 'events']) db.prepare(`UPDATE ${t} SET who = ? WHERE who = ?`).run(next, now);
+        }
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
     },
     voteIdea(me, id, on) {
       idea(id);

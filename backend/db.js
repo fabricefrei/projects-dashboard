@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, via TEXT NOT NULL DEFAULT '',
   kind TEXT NOT NULL, project_id INTEGER, idea_id INTEGER, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS people (login TEXT PRIMARY KEY, name TEXT NOT NULL, github TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS people (login TEXT PRIMARY KEY, name TEXT NOT NULL, github TEXT NOT NULL DEFAULT '', shown TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS keys (
   id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
   login TEXT NOT NULL, person TEXT NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER
@@ -56,6 +56,7 @@ export function openDb(dataDir, seedDir) {
   const columns = db.prepare('PRAGMA table_info(projects)').all().map(c => c.name);
   for (const [name, type] of [['stack', "TEXT NOT NULL DEFAULT ''"], ['color', "TEXT NOT NULL DEFAULT ''"], ['repo_head', 'TEXT'], ['cover_sha', 'TEXT']])
     if (!columns.includes(name)) db.exec(`ALTER TABLE projects ADD COLUMN ${name} ${type}`);
+  if (!db.prepare('PRAGMA table_info(people)').all().some(c => c.name === 'shown')) db.exec("ALTER TABLE people ADD COLUMN shown TEXT NOT NULL DEFAULT ''"); // from 2.1
   seed(db, files, seedDir);
   tidy(db, files);
   return { db, files };

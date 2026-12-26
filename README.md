@@ -68,15 +68,15 @@ Das Dashboard liest die Repos dann alle fünf Minuten. Alle im Tailnet sehen, wa
 
 ## Neues Repo anlegen und Leute einladen
 
-Im Projektformular entweder ein bestehendes Repo eintragen oder «Dieses Repo gibt es noch nicht» ankreuzen. Dann schlägt das Dashboard `name/repo` aus dem Projektnamen vor und führt nach dem Speichern zu GitHub. Name, Beschreibung und «Private» stehen dort schon, es fehlt nur noch «Create repository». Zurück im Dashboard sieht es selbst nach, ob das Repo da ist.
+Im Projektformular, oder später in den Einstellungen beim Projekt, «Bestehendes Repo verknüpfen» oder «Neues Repo anlegen» wählen. Mit einem Token stehen beim Verknüpfen die eigenen Repos zur Auswahl. Bei einem neuen Repo schlägt das Dashboard `name/repo` aus dem Projektnamen vor und führt nach dem Speichern zu GitHub. Name, Beschreibung und «Private» stehen dort schon, es fehlt nur noch «Create repository». Zurück im Dashboard sieht es selbst nach, ob das Repo da ist.
 
-Danach, oder später auf der Projektseite über «Leute einladen», zeigt es alle, die das Dashboard schon einmal geöffnet haben, mit ihrem GitHub-Namen zum Kopieren, und führt zur Einladungsseite des Repos. Jede Person trägt ihren GitHub-Namen einmal ein, oben rechts unter dem Anfangsbuchstaben; Bearbeiter können das auch für andere tun. Pro Tailscale-Login gibt es einen GitHub-Namen, darum braucht jede Person ihr eigenes Tailscale-Konto.
+Danach, oder später auf der Projektseite über «Leute einladen», zeigt es alle, die das Dashboard schon einmal geöffnet haben, mit ihrem GitHub-Namen zum Kopieren, und führt zur Einladungsseite des Repos. Jede Person trägt ihren GitHub-Namen einmal ein, in den Einstellungen (oben rechts der Anfangsbuchstabe); Bearbeiter können das auch für andere tun. Den eigenen Namen auf dem Dashboard ändert man am selben Ort, voreingestellt ist der aus Tailscale. Pro Tailscale-Login gibt es einen GitHub-Namen, darum braucht jede Person ihr eigenes Tailscale-Konto.
 
 Angelegt und eingeladen wird auf GitHub, mit der Anmeldung der Person, die klickt. Das Dashboard braucht dafür kein Schreibrecht. Aus dem Repo entfernen geht ebenfalls nur auf GitHub.
 
 ## Claude und andere Apps verbinden
 
-**Claude Code auf einem Gerät im Tailnet.** Oben rechts auf deinen Anfangsbuchstaben tippen, einen Schlüssel erstellen und den angezeigten Befehl ausführen. Danach genügt zum Beispiel: «Schreib eine Neuigkeit zur Sport App ins Dashboard.»
+**Claude Code auf einem Gerät im Tailnet.** Oben rechts auf deinen Anfangsbuchstaben tippen, «App verbinden» wählen und den angezeigten Befehl ausführen. Danach genügt zum Beispiel: «Schreib eine Neuigkeit zur Sport App ins Dashboard.»
 
 **Claude in der Cloud** (Handy, Browser) erreicht das Tailnet nicht. Dafür liest das Dashboard die Datei `dashboard.json` zuoberst im Repo:
 

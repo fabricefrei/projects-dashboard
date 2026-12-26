@@ -59,6 +59,8 @@ async function go(page, path) {
 async function fill(page, fields) {
   for (const [name, value] of Object.entries(fields)) {
     const input = dialog(page).locator(`[name=${name}]`);
+    if (name === 'repo' && !(value && await input.isVisible())) await dialog(page).getByRole('radio', { name: value ? 'Bestehendes Repo verknüpfen' : 'Kein Repo' }).check();
+    if (name === 'repo' && !value) continue;
     if (typeof value === 'object') await input.setInputFiles({ mimeType: 'application/octet-stream', ...value });
     else if (await input.evaluate(e => e.tagName === 'SELECT')) await input.selectOption({ label: value });
     else await input.fill(value);
@@ -268,12 +270,14 @@ both('the containers of a stack are shown, each with its details; an unknown sta
   const id = await add(t, 'projects', { name: 'Stackprojekt', status: 'live' });
   await go(page, `#projekt-${id}`);
   await press(button(page, 'Bearbeiten'));
+  await press(dialog(page).getByText('Mehr Einstellungen'));
   await fill(page, { stack: 'gibt-es-nicht' });
   await save(page);
   const box = section(page, 'Container');
   await expect(box).toContainText('Auf dem NAS gibt es gerade keinen Stack «gibt-es-nicht».', SLOW);
   await press(button(page, 'Bearbeiten'));
   await expect(page.locator(`#stacks option[value="${STACK}"]`)).toHaveCount(1);
+  await press(dialog(page).getByText('Mehr Einstellungen'));
   await fill(page, { stack: STACK });
   await save(page);
   const rows = box.locator('.container'), n = (await state()).stacks.find(s => s.projectId === id).containers.length;
@@ -452,7 +456,7 @@ test('ideas on the start page are the most wanted, and one that somebody else to
 });
 
 // --- Finding ---
-for (const [name, path] of [...Object.entries(PAGES), ['Verbindungen', '#verbindungen'], ['a project', '#projekt-']])
+for (const [name, path] of [...Object.entries(PAGES), ['Einstellungen', '#einstellungen'], ['a project', '#projekt-']])
   test(`a word typed into the search on ${name} arrives whole and finds the project (desktop)`, async t => {
     const id = await add(t, 'projects', { name: 'Suchprojekt', people: 'Zwetschge' });
     await visit({}, async page => {
@@ -502,24 +506,26 @@ test('on the phone a search word can be corrected in the middle', () => visit({ 
 }));
 
 // --- Keys ---
-both('a key is made, works for Claude and other apps, and is refused once deleted', { causes: [/status of 400/] }, async (page, t) => {
+both('a key is made, works for Claude and other apps, and is refused once deleted', {}, async (page, t) => {
   cleanUp(t, 'keys', 'name', 'Testapp');
   const id = await add(t, 'projects', { name: 'Schlüsselprojekt' });
   await go(page, '');
-  await press(link(page, 'Mia, Verbindungen'));
-  await expect(content(page)).toContainText('Du bist Mia (mia@example.com) und darfst Projekte ändern.');
-  await expect(content(page)).toContainText(`${BASE}/mcp`);
-  await press(button(page, 'Erstellen'));
-  await expect(toast(page)).toHaveText('Name der App fehlt.');
-  await page.getByLabel('Name der App').fill('Testapp');
-  await press(button(page, 'Erstellen'));
-  const note = page.locator('main .note'), key = await note.locator('code').innerText(), row = page.locator('.key').filter({ hasText: 'Testapp' });
+  await press(link(page, 'Mia, Einstellungen'));
+  await expect(section(page, 'Du')).toContainText('mia@example.com, darf Projekte ändern');
+  await press(button(page, 'App verbinden'));
+  await fill(page, { name: 'Testapp' });
+  await press(button(dialog(page), 'Weiter'));
+  await expect(dialog(page).getByRole('heading', { level: 1 })).toHaveText('Testapp verbinden');
+  await expect(dialog(page)).toContainText(`${BASE}/mcp`);
+  await press(dialog(page).getByText('Eine andere App'));
+  const note = dialog(page).locator('.code').filter({ hasText: /^pd_/ }), key = await note.locator('code').innerText(), row = page.locator('.key').filter({ hasText: 'Testapp' });
   assert.match(key, /^pd_[\w-]{40,}$/);
-  await expect(content(page)).toContainText(`Authorization: Bearer ${key}`);
-  await expect(row).toContainText('erstellt heute, noch nie benutzt');
+  await expect(dialog(page)).toContainText(`Authorization: Bearer ${key}`);
   await fits(page);
   await press(button(note, 'Kopieren'));
   await expect(toast(page)).toHaveText(/^(Kopiert|Kopieren geht hier nicht)/); // the clipboard needs https or localhost
+  await press(button(dialog(page), 'Fertig'));
+  await expect(row).toContainText('erstellt heute, noch nie benutzt');
 
   const call = (path, body, method = 'POST') => fetch(BASE + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: body && JSON.stringify(body) });
   const mcp = params => call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params });
@@ -529,29 +535,15 @@ both('a key is made, works for Claude and other apps, and is refused once delete
   await comesBack(page);
   await expect(content(page).locator('.entry').filter({ hasText: 'Schlüsselprojekt: Von Claude' })).toContainText('Mia über Testapp');
   await page.goBack();
-  await expect(note).toHaveCount(0); // shown only once
+  await expect(content(page)).not.toContainText(key); // shown only once
   await expect(row).toContainText('zuletzt benutzt heute');
-  await press(button(row, 'Löschen'));
-  await answer(page, 'Schlüssel «Testapp» löschen?', 'Abbrechen');
-  await press(button(row, 'Löschen'));
-  await answer(page, 'Schlüssel «Testapp» löschen?', 'Löschen');
+  await press(button(row, 'Testapp trennen'));
+  await answer(page, '«Testapp» trennen?', 'Abbrechen');
+  await press(button(row, 'Testapp trennen'));
+  await answer(page, '«Testapp» trennen?', 'Trennen');
   await expect(row).toHaveCount(0);
   assert.equal((await mcp({ name: 'list_projects' })).status, 401);
   assert.equal((await call('/api/state', null, 'GET')).status, 401);
-});
-
-test('a key that was just made and is deleted again is no longer offered', async t => {
-  cleanUp(t, 'keys', 'name', 'Kurz');
-  await visit({}, async page => {
-    await go(page, '#verbindungen');
-    await page.getByLabel('Name der App').fill('Kurz');
-    await press(button(page, 'Erstellen'));
-    const key = await page.locator('main .note code').innerText();
-    await press(button(page.locator('.key').filter({ hasText: 'Kurz' }), 'Löschen'));
-    await answer(page, 'Schlüssel «Kurz» löschen?', 'Löschen');
-    await expect(toast(page)).toHaveText('Schlüssel gelöscht.');
-    await expect(content(page)).not.toContainText(key);
-  });
 });
 
 // --- Dialogs ---
@@ -633,15 +625,15 @@ both('a guest sees everything, has ideas and votes, but changes no projects', { 
   await press(button(dialog(page), 'Löschen'));
   await answer(page, 'Idee «Annas Idee» löschen?', 'Löschen');
   await expect(button(page, 'Annas Idee')).toHaveCount(0);
-  await press(link(page, 'Anna, Verbindungen'));
-  await expect(content(page)).toContainText('darfst Ideen erfassen und abstimmen');
+  await press(link(page, 'Anna, Einstellungen'));
+  await expect(content(page)).toContainText('darf Ideen erfassen und abstimmen');
 });
 
 both('a visitor without a name can look around only, and is told why', { as: NOBODY }, async (page, t) => {
   const id = await add(t, 'projects', { name: 'Zum Ansehen' });
   await add(t, 'ideas', { title: 'Nur lesen', body: 'Mehr davon.', projectId: id });
-  for (const path of ['', '#ideen', '#verbindungen']) { await go(page, path); await expect(page.locator('main .note')).toContainText('Tailscale hat nicht gesagt, wer du bist.'); }
-  for (const path of ['', '#projekte', '#ideen', '#neues', '#verbindungen', `#projekt-${id}`]) {
+  for (const path of ['', '#ideen', '#einstellungen']) { await go(page, path); await expect(page.locator('main .note')).toContainText('Tailscale hat nicht gesagt, wer du bist.'); }
+  for (const path of ['', '#projekte', '#ideen', '#neues', '#einstellungen', `#projekt-${id}`]) {
     await go(page, path);
     for (const name of ['Neu', 'Bearbeiten', 'Neuigkeit schreiben', 'Idee aufschreiben', 'Übernehme ich', 'Erstellen']) await expect(button(page, name)).toHaveCount(0);
     await expect(page.locator('#who')).toBeHidden();
@@ -699,7 +691,7 @@ both('every page survives a reload, and the back button leads back through them'
   await go(page, '#start');
   const heading = page.getByRole('heading', { level: 1 }), nav = page.locator('nav');
   const steps = [['#start', 'Projekte'], ['#projekte', 'Alle Projekte', () => press(link(nav, 'Projekte'))], [`#projekt-${id}`, 'Zurückprojekt', () => press(link(page, 'Zurückprojekt'))],
-    ['#ideen', 'Ideen', () => press(link(nav, 'Ideen'))], ['#neues', 'Neues', () => press(link(nav, 'Neues'))], ['#verbindungen', 'Verbindungen', () => press(page.locator('#who'))]];
+    ['#ideen', 'Ideen', () => press(link(nav, 'Ideen'))], ['#neues', 'Neues', () => press(link(nav, 'Neues'))], ['#einstellungen', 'Einstellungen', () => press(page.locator('#who'))]];
   const isAt = async ([hash, title]) => { await expect(heading).toHaveText(title); assert.equal(new URL(page.url()).hash, hash); };
   for (const step of steps) { await step[2]?.(); await isAt(step); await page.reload(); await isAt(step); await fits(page); }
   for (const step of steps.slice(0, -1).reverse()) { await page.goBack(); await isAt(step); }
@@ -716,7 +708,7 @@ both('no page gets too wide, even with the longest words', {}, async (page, t) =
   await add(t, 'ideas', { title: w(120), body: w(500), projectId: id });
   await api('POST', 'keys', { name: w(40) });
   const wide = [], look = what => fits(page).catch(e => wide.push(`${what}: ${e.actual}`)); // go through all of it, then say everything that is too wide
-  for (const path of [...Object.values(PAGES), '#verbindungen', `#projekt-${id}`]) { await page.goto(`${BASE}/${path}`); await expect(content(page).locator('.wait')).toHaveCount(0); await look(path); }
+  for (const path of [...Object.values(PAGES), '#einstellungen', `#projekt-${id}`]) { await page.goto(`${BASE}/${path}`); await expect(content(page).locator('.wait')).toHaveCount(0); await look(path); }
   // Events instead of clicks: on a page that is too wide a finger would miss
   await page.getByRole('button', { name: w(120), exact: true }).dispatchEvent('click');
   await look('the idea');
@@ -750,22 +742,22 @@ async function addWithRepo(page, t, name, repository) {
   return (await named(name))[0].id;
 }
 if (GITHUB) both('a new repository is prepared on GitHub, found again, and people are invited', {}, async (page, t) => {
-  const repo = `neuland${page.phone ? 'phone' : 'desktop'}`, setName = (login, name) => api('PUT', 'github', { login, github: name });
+  const repo = `neuland${page.phone ? 'phone' : 'desktop'}`, setName = (login, name) => api('PUT', 'person', { login, github: name });
   await state(ANNA); await setName('mia@example.com', 'test');
   t.after(() => Promise.all([setName('mia@example.com', ''), setName('anna@example.com', ''), fetch(`${GITHUB}/_test/${repo}`, { method: 'DELETE' })]));
   cleanUp(t, 'projects', 'name', 'Neuland');
   await page.context().route('https://github.com/**', r => r.fulfill({ body: 'GitHub', contentType: 'text/html' }));
   await go(page, '#projekte');
   await newOne(page, 'Projekt');
-  const box = dialog(page).locator('[name=repo]'), tick = dialog(page).getByRole('checkbox');
+  const box = dialog(page).locator('[name=repo]'), choose = name => dialog(page).getByRole('radio', { name }).check();
   await fill(page, { name: 'Neuland Ä' });
-  await tick.check();
+  await choose('Neues Repo anlegen');
   await expect(box).toHaveValue('test/neuland-ae');
   await fill(page, { name: 'Neulanddesktop' }); // follows the name until somebody writes something else
   await expect(box).toHaveValue('test/neulanddesktop');
-  await tick.uncheck();
-  await expect(box).toHaveValue('');
-  await tick.check();
+  await choose('Kein Repo');
+  await expect(box).toBeHidden();
+  await choose('Neues Repo anlegen');
   await fill(page, { repo: 'ohne-namen', name: 'Neuland', summary: 'Karten & Wege' });
   await press(button(dialog(page), 'Speichern'));
   await expect(dialog(page).locator('.error')).toContainText('bitte als name/repo angeben');
@@ -799,18 +791,61 @@ if (GITHUB) both('a new repository is prepared on GitHub, found again, and peopl
   await expect(dialog(page)).toContainText('Anna');
 });
 
-both('everybody writes down their own GitHub name', { as: ANNA, causes: [/status of 400/] }, async (page, t) => {
-  t.after(() => api('PUT', 'github', { github: '' }, ANNA));
-  await go(page, '#verbindungen');
-  await expect(section(page, 'GitHub-Namen')).toContainText('Anna (du)');
-  await expect(section(page, 'GitHub-Namen')).not.toContainText('Mia');
-  await press(button(page, 'GitHub-Namen von Anna eintragen'));
+both('everybody sets their own name and GitHub name', { as: ANNA, causes: [/status of 400/] }, async (page, t) => {
+  t.after(() => api('PUT', 'person', { name: '', github: '' }, ANNA));
+  await go(page, '#verbindungen'); // the address from before still works
+  const you = section(page, 'Du');
+  await expect(content(page)).not.toContainText('Mia');
+  await expect(section(page, 'Projekte und ihre GitHub-Repos')).toHaveCount(0);
+  await press(button(you, 'Deinen Namen ändern'));
+  await expect(dialog(page).locator('[name=name]')).toHaveValue('Anna');
+  await fill(page, { name: 'Änni' });
+  await save(page);
+  await expect(you).toContainText('Änni');
+  await expect(page.locator('#who')).toHaveText('Ä');
+  await page.reload();
+  await expect(you).toContainText('Änni');
+  await press(button(you, 'Deinen Namen ändern'));
+  await fill(page, { name: '' });
+  await save(page);
+  await expect(you).toContainText('Anna');
+  await press(button(you, 'Deinen GitHub-Namen eintragen'));
   await fill(page, { github: 'anna m' });
   await press(button(dialog(page), 'Speichern'));
   await expect(dialog(page).locator('.error')).toContainText('so, wie er auf GitHub steht');
   await fill(page, { github: 'anna-m' });
   await save(page);
-  await expect(section(page, 'GitHub-Namen')).toContainText('anna-m');
+  await expect(you).toContainText('anna-m');
+});
+
+if (GITHUB) both('a repository is linked in the settings, chosen from those the token sees, and taken away again', {}, async (page, t) => {
+  await add(t, 'projects', { name: 'Linkprojekt' });
+  await go(page, '#einstellungen');
+  const row = page.locator('.key').filter({ hasText: 'Linkprojekt' });
+  await expect(row).toContainText('Kein Repo');
+  await press(button(row, 'Repo von Linkprojekt verknüpfen'));
+  await dialog(page).getByRole('radio', { name: 'Bestehendes Repo verknüpfen' }).check();
+  await expect(dialog(page).locator('datalist option[value="test/privat"]')).toHaveCount(1);
+  await fits(page);
+  await fill(page, { repo: 'test/privat' });
+  await save(page);
+  await expect(row).toContainText('test/privat, privat', SLOW);
+  await press(button(row, 'Repo von Linkprojekt ändern'));
+  await dialog(page).getByRole('radio', { name: 'Kein Repo' }).check();
+  await save(page);
+  await expect(row).toContainText('Kein Repo');
+});
+
+test('the bar on top stays in the same place on short and long pages', async () => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'Tailscale-User-Login': 'mia@example.com', 'Tailscale-User-Name': 'Mia' } })).newPage(), places = new Set();
+    for (const path of ['', '#projekte', '#ideen', '#neues', '#einstellungen']) {
+      await page.goto(`${BASE}/${path}`); await expect(content(page).locator('.wait')).toHaveCount(0);
+      places.add(JSON.stringify([await page.locator('#title').boundingBox(), await page.locator('#new').boundingBox()]));
+    }
+    assert.equal(places.size, 1, [...places].join(' '));
+  } finally { await browser.close(); }
 });
 
 const saveAgain = async page => { await press(button(page, 'Bearbeiten')); await save(page); }; // the server then reads GitHub at once
@@ -954,7 +989,7 @@ for (const size of Object.keys(SIZES)) for (const colorScheme of ['light', 'dark
     const { violations } = await page.evaluate(() => axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] }));
     assert.deepEqual(violations.map(v => `${where}: ${v.id} ${v.nodes[0].target}`), []);
   };
-  for (const path of ['', '#projekte', `#projekt-${id}`, '#projekt-999999', '#ideen', '#neues', '#verbindungen']) { await go(page, path); await check(path); }
+  for (const path of ['', '#projekte', `#projekt-${id}`, '#projekt-999999', '#ideen', '#neues', '#einstellungen']) { await go(page, path); await check(path); }
   await go(page, `#projekt-${id}`);
   await press(button(page, 'Bearbeiten'));
   await check('the project form');

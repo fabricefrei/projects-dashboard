@@ -13,6 +13,7 @@ createServer(async (req, res) => {
   const set = /^\/_test\/(\w+)$/.exec(path);
   if (set && req.method === 'PUT') { Object.assign(repos[set[1]] ??= repo(true), await read(req)); repos[set[1]].head++; return json(200, {}); }
   if (set && req.method === 'DELETE') { delete repos[set[1]]; return json(200, {}); }
+  if (path === '/user/repos') return req.headers.authorization === 'Bearer nur-ein-test' ? json(200, Object.entries(repos).map(([name, r]) => ({ full_name: `test/${name}`, private: r.private }))) : json(401, {});
   const m = /^\/repos\/test\/(\w+)(?:\/(.*))?$/.exec(path), r = m && repos[m[1]], rest = m?.[2] ?? '';
   if (r?.down) return json(500, {});
   if (!r || (r.private && req.headers.authorization !== 'Bearer nur-ein-test')) return json(404, {});
