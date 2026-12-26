@@ -39,8 +39,8 @@ export function createApp({ dataDir, seedDir, editors = '', title = 'Projekte', 
   function visitor(req) {
     const login = String(req.headers['tailscale-user-login'] ?? '').trim().toLowerCase();
     if (!login) return null;
-    const name = decodeName(String(req.headers['tailscale-user-name'] ?? '')).trim() || login.split('@')[0];
-    return { login, name, editor: isEditor(login) };
+    const tailscaleName = decodeName(String(req.headers['tailscale-user-name'] ?? '')).trim() || login.split('@')[0];
+    return { login, tailscaleName, name: actions.nameOf(login, tailscaleName), editor: isEditor(login) };
   }
 
   // An app acts for the person who made its key, with that person's rights as they are now
@@ -49,7 +49,7 @@ export function createApp({ dataDir, seedDir, editors = '', title = 'Projekte', 
     const row = m && db.prepare('SELECT * FROM keys WHERE hash = ?').get(sha256(m[1]));
     if (!row) return null;
     db.prepare('UPDATE keys SET used_at = ? WHERE id = ?').run(Date.now(), row.id);
-    return { login: row.login, name: row.person, via: row.name, app: true, editor: isEditor(row.login) };
+    return { login: row.login, name: actions.nameOf(row.login, row.person), via: row.name, app: true, editor: isEditor(row.login) };
   }
 
   function apkOf(p, gh) {
@@ -92,10 +92,10 @@ export function createApp({ dataDir, seedDir, editors = '', title = 'Projekte', 
         stops.push({ id: `${p.id}-${c.name}`, at: c.since, who: '', via: '', kind: 'container_down', projectId: p.id, ideaId: null, title: p.name, detail: c.name });
     }
     return {
-      title, projects, ideas, stacks, stackNames: me?.editor && running ? running.map(s => s.name) : null, me: me && { name: me.name, login: me.login, editor: me.editor }, hasEditors: editorList.length > 0,
+      title, projects, ideas, stacks, stackNames: me?.editor && running ? running.map(s => s.name) : null, me: me && { name: me.name, login: me.login, editor: me.editor, tailscaleName: me.tailscaleName }, hasEditors: editorList.length > 0,
       github: repos.hasToken,
       // GitHub names: your own, and everybody's for those who invite
-      people: !me || me.app ? [] : db.prepare('SELECT login, name, github FROM people WHERE ? OR login = ? ORDER BY name COLLATE NOCASE').all(me.editor ? 1 : 0, me.login),
+      people: !me || me.app ? [] : db.prepare("SELECT login, COALESCE(NULLIF(shown, ''), name) AS name, github FROM people WHERE ? OR login = ? ORDER BY 2 COLLATE NOCASE").all(me.editor ? 1 : 0, me.login),
       updates: db.prepare('SELECT id, project_id AS projectId, at, title, body, who, via FROM updates ORDER BY at DESC, id DESC LIMIT 200').all(),
       events: [...stops, ...db.prepare('SELECT id, at, who, via, kind, project_id AS projectId, idea_id AS ideaId, title, detail FROM events ORDER BY id DESC LIMIT 100').all()],
       keys: me && !me.app ? db.prepare('SELECT id, name, created_at AS createdAt, used_at AS usedAt FROM keys WHERE login = ? ORDER BY id').all(me.login) : [],
@@ -210,7 +210,7 @@ export function createApp({ dataDir, seedDir, editors = '', title = 'Projekte', 
       if (b.repo !== undefined) repos.refresh(id);
     }],
     ['POST', /^\/api\/projects\/(\d+)\/look$/, PAGE, async ({ me, id }) => { actions.editorOnly(me); actions.project(id); await repos.refresh(id); }], // somebody has just made the repository
-    ['PUT', /^\/api\/github$/, PAGE, async ({ me, body }) => { const b = await body(); actions.setGithub(me, text(b.login, 'Login', 200) || me.login, b.github); }],
+    ['PUT', /^\/api\/person$/, PAGE, async ({ me, body }) => { const b = await body(); actions.changePerson(me, text(b.login, 'Login', 200) || me.login, b); }],
     ['DELETE', /^\/api\/projects\/(\d+)$/, PAGE, ({ me, id }) => {
       actions.editorOnly(me);
       const p = actions.project(id);
@@ -330,6 +330,12 @@ export function createApp({ dataDir, seedDir, editors = '', title = 'Projekte', 
         if (me && !app) actions.met(me);
         return json(res, 200, state(me));
       }
+      if (path === '/api/repos') { // to choose from when a project is linked
+        const me = visitor(req);
+        if (app || !me) fail(403, 'Das geht nur auf der Seite selbst.');
+        actions.editorOnly(me);
+        return json(res, 200, { repos: await repos.list() });
+      }
       let m = /^\/files\/cover\/(\d+)$/.exec(path);
       if (m) {
         const { cover } = actions.project(Number(m[1]));
@@ -352,8 +358,9 @@ export function createApp({ dataDir, seedDir, editors = '', title = 'Projekte', 
       // A page on another site cannot send this header, so it cannot act in the visitor's name
       if (!app && req.headers['x-dashboard'] !== '1') fail(403, 'Die Anfrage kommt nicht vom Dashboard.');
       const me = app ?? visitor(req) ?? fail(401, 'Tailscale hat nicht gesagt, wer du bist. Du kannst dich nur umsehen.');
+      if (!app) actions.met(me);
       const out = await run({ me, req, id: m[1] && Number(m[1]), body: () => readJson(req) });
-      return json(res, 200, app ? { ok: true, ...out } : { ...out, state: state(me) });
+      return json(res, 200, app ? { ok: true, ...out } : { ...out, state: state(visitor(req)) }); // asked again: the name may just have changed
     }
     fail(404, 'Nicht gefunden.');
   }

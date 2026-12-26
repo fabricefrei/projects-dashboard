@@ -25,7 +25,7 @@ test('the page and its files arrive with the right types and rules', async () =>
 
 test('the API is reached through the frontend and knows who is visiting', async () => {
   assert.equal((await state()).me.editor, true);
-  assert.deepEqual((await state(ANNA)).me, { name: 'Anna', login: 'anna@example.com', editor: false });
+  assert.deepEqual((await state(ANNA)).me, { name: 'Anna', login: 'anna@example.com', editor: false, tailscaleName: 'Anna' });
   assert.equal((await send('POST', 'projects', { name: 'x' }, ANNA)).status, 403);
   assert.equal((await get('/mcp')).status, 405);
   assert.equal((await fetch(`${BASE}/mcp`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } })).status, 401);

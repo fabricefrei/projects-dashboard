@@ -85,6 +85,8 @@ export function startGithub(db, { token = '', every, api = API, onFile = () => {
   return {
     of(p) { const r = results.get(p.id); return r && r.repo === p.repo ? r : null; },
     refresh,
+    // The repositories the token can see, last changed first
+    list: async () => token ? (await ask('/user/repos?per_page=100&sort=pushed').catch(() => null) ?? []).map(r => ({ name: r.full_name, hidden: !!r.private })) : [],
     // The APK of a private release, fetched with the dashboard's token
     download: (apk, signal) => fetch(apk.api, { headers: headers(!!token, 'application/octet-stream'), signal }),
     hasToken: !!token,

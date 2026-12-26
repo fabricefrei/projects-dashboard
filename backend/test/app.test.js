@@ -83,7 +83,7 @@ test('a page on another site cannot act for the visitor', async () => {
 });
 
 test('others add ideas and vote, but only editors change projects', async () => {
-  assert.deepEqual((await state(ANNA)).me, { name: 'Anna Müller', login: 'anna@example.com', editor: false });
+  assert.deepEqual((await state(ANNA)).me, { name: 'Anna Müller', login: 'anna@example.com', editor: false, tailscaleName: 'Anna Müller' });
   for (const [m, p, b] of [['POST', '/api/projects', { name: 'x' }], ['PATCH', '/api/projects/1', { name: 'x' }], ['DELETE', '/api/projects/1'], ['PUT', '/api/projects/1/cover', JPG],
     ['PUT', '/api/projects/1/apk', APK], ['DELETE', '/api/projects/1/cover'], ['DELETE', '/api/projects/1/apk'], ['POST', '/api/projects/1/updates', { title: 'x' }], ['DELETE', '/api/updates/1']])
     assert.equal((await call(m, p, ANNA, b)).status, 403, `${m} ${p}`);
@@ -105,7 +105,7 @@ test('others add ideas and vote, but only editors change projects', async () => 
 
 test('one GitHub name per login: your own, or anybody\'s for editors, and only they see all', async () => {
   await state(MIA); await state(ANNA);
-  const put = (who, body) => call('PUT', '/api/github', who, body), names = async who => (await state(who)).people.map(p => [p.login, p.github]);
+  const put = (who, body) => call('PUT', '/api/person', who, body), names = async who => (await state(who)).people.map(p => [p.login, p.github]);
   assert.equal((await put(ANNA, { github: 'https://github.com/Anna-M/' })).status, 200);
   assert.deepEqual(await names(ANNA), [['anna@example.com', 'Anna-M']]);
   assert.deepEqual((await names(MIA)).sort(), [['anna@example.com', 'Anna-M'], ['mia@example.com', '']]);
@@ -117,6 +117,27 @@ test('one GitHub name per login: your own, or anybody\'s for editors, and only t
   assert.deepEqual(await names(ANNA), [['anna@example.com', '']]);
   assert.deepEqual((await state({})).people, []);
   assert.equal((await call('POST', '/api/projects/1/look', ANNA)).status, 403);
+});
+
+test('everybody chooses their own name, and it also shows on what they wrote before', async () => {
+  await state(MIA); await state(ANNA);
+  const put = (who, body) => call('PUT', '/api/person', who, body), find = (s, id) => s.ideas.find(i => i.id === id);
+  const { id } = (await call('POST', '/api/ideas', ANNA, { title: 'Namensidee' })).body;
+  await call('POST', `/api/ideas/${id}/take`, ANNA, { on: true });
+  const { key } = (await call('POST', '/api/keys', ANNA, { name: 'Namensapp' })).body;
+  assert.equal((await put(ANNA, { name: '  Anna   M.  ' })).body.state.me.name, 'Anna M.');
+  const seen = find(await state(MIA), id);
+  assert.ok(JSON.stringify(seen).includes('Anna M.') && !JSON.stringify(seen).includes('"Anna Müller"'));
+  assert.equal((await state(ANNA)).me.name, 'Anna M.'); // Tailscale still says Anna
+  assert.equal((await state({ Authorization: `Bearer ${key}` })).me.name, 'Anna M.');
+  assert.equal((await put(MIA, { login: 'anna@example.com', name: 'x' })).status, 403);
+  assert.equal((await put(MIA, { name: 'anna m.' })).status, 409);
+  assert.equal((await put(MIA, { name: 'anna müller' })).status, 409);
+  assert.equal((await put(MIA, { name: 'a'.repeat(41) })).status, 400);
+  assert.equal((await put(ANNA, { name: '' })).body.state.me.name, 'Anna Müller');
+  assert.ok(JSON.stringify(find(await state(MIA), id)).includes('"Anna Müller"'));
+  assert.equal((await call('GET', '/api/repos', ANNA)).status, 403);
+  assert.deepEqual((await call('GET', '/api/repos', MIA)).body, { repos: [] }); // no token
 });
 
 test('a project grows out of an idea once, and the idea keeps its votes', async () => {

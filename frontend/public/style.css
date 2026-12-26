@@ -14,6 +14,7 @@
   --gap: 24px; --surface: 14px; --control: 10px;
 }
 * { box-sizing: border-box; min-width: 0; }
+html { scrollbar-gutter: stable; } /* short and long pages keep the bar on top in the same place */
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Archivo, system-ui, sans-serif; overflow-wrap: break-word; }
 main, #top > div { max-width: 1200px; margin: 0 auto; padding-inline: 24px; }
 main { padding-block: 32px 80px; } main:focus { outline: none; }
@@ -51,7 +52,7 @@ textarea { min-height: 110px; resize: vertical; } ::placeholder { color: var(--m
 .logo { font-size: 20px; font-weight: 800; text-decoration: none; }
 nav { display: flex; gap: 24px; align-self: stretch; } nav svg { display: none; fill: currentColor; }
 nav a { display: flex; align-items: center; font-weight: 600; color: var(--muted); text-decoration: none; border-block: 3px solid transparent; } nav a[aria-current] { color: var(--ink); border-bottom-color: var(--main); }
-#search { width: 220px; margin-left: auto; } #new { margin-left: -8px; }
+#search { width: 220px; margin-left: auto; }
 .who { width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--soft); display: grid; place-items: center; text-decoration: none; font-weight: 650; margin-inline: -8px; }
 
 /* Frame */
@@ -106,6 +107,8 @@ dialog { width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
 dialog::backdrop { background: #0b0806a6; } dialog.small { width: min(420px, calc(100vw - 24px)); } dialog.small p { font-weight: 600; margin-bottom: 16px; }
 dialog h1 { font-size: 20px; margin-bottom: 24px; padding-right: 52px; line-height: 1.4; } dialog .close { position: absolute; right: 14px; top: 14px; width: 44px; padding: 0; font-size: 22px; border-color: transparent; } dialog dl { margin-bottom: 16px; } dialog section { margin-top: 24px; } dialog .text { border: 0; padding-top: 0; }
 .form { display: grid; gap: 16px; } .form label { display: grid; gap: 4px; font-weight: 600; } .form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .form .check { display: flex; gap: 12px; align-items: center; min-height: 44px; margin-top: -8px; font-weight: 400; cursor: pointer; } .check input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0; padding: 0; accent-color: var(--ink); }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 0; } legend { padding: 0; margin-bottom: 4px; font-weight: 600; } .form fieldset .check { margin: 0; } fieldset > label:not(.check) { margin-top: 8px; } .check input[type=radio] { appearance: auto; border-radius: 50%; }
+.code { display: grid; gap: 8px; justify-items: start; margin-block: 8px 16px; min-width: 0; } .code pre { width: 100%; margin: 0; } dialog h2 { margin: 16px 0 4px; }
 .repo { display: grid; gap: 12px; } .repo h2 { margin-top: 16px; } .repo a:not(.button) { text-decoration: underline; }
 details summary { font-weight: 600; cursor: pointer; padding: 10px 0; } details .form { padding-bottom: 8px; }
 .danger { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); } .error { color: var(--warn); font-weight: 600; } .error:empty { display: none; } progress { width: 100%; accent-color: var(--main); }
@@ -121,7 +124,7 @@ details summary { font-weight: 600; cursor: pointer; padding: 10px 0; } details 
 @media (max-width: 640px) {
   main, #top > div { padding-inline: 16px; } main { padding-block: 16px calc(110px + env(safe-area-inset-bottom)); }
   button, .button, .more { min-height: 48px; } h1 { font-size: 24px; }
-  #top > div { height: 64px; gap: 16px; } .logo { margin-right: auto; } #search { display: none; } .find { display: block; margin-bottom: 8px; } .who, .bin { width: 48px; } .who { height: 48px; margin: 0; } #new { margin: 0; }
+  #top > div { height: 64px; gap: 16px; } .logo { margin-right: auto; } #search { display: none; } .find { display: block; margin-bottom: 8px; } .who, .bin { width: 48px; } .who { height: 48px; margin: 0; }
   nav { position: fixed; inset: auto 0 0; z-index: 3; gap: 0; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
   nav a { flex: 1; flex-direction: column; justify-content: center; gap: 3px; font-size: 14px; height: 64px; border-bottom: 0; } nav a[aria-current] { border-top-color: var(--main); } nav svg { display: block; width: 22px; height: 22px; }
   .cards { grid-template-columns: 1fr 1fr; gap: 24px 14px; } .card { display: block; border: 0; border-radius: 0; padding: 0; overflow: visible; } .card > .cover { width: 100%; margin: 0 0 8px; aspect-ratio: 1; border-radius: var(--surface); } .card p, .card .action { display: none; }
